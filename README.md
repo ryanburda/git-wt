@@ -7,6 +7,8 @@ Small wrappers around git that enforce a simple bare repo layout.
 ```sh
 # A worktree-first version of `git clone`. Just pass it a URL.
 git seed <url>
+# A worktree-first version of `git init`. Starts a project from scratch.
+git sprout <path>
 # Create a new worktree.
 git wt-add <worktree-name> <existing-branch> [<new-branch>]
 # Run the setup hook against a worktree.
@@ -43,6 +45,7 @@ The commands above produce the following repo layout:
 ```
 
 - `git seed` creates the bare repo (`.git/`) and first locked worktree (`base`).
+  `git sprout` does the same for a brand new repo with no remote or commits.
 - `git wt-add` creates worktrees `wt1` and `wt2`.
 - `git wt-setup` runs the setup hook against `wt1`.
 - `git wt-park` puts `wt2` in a detached HEAD state, releasing the `bugfix` branch.
@@ -53,6 +56,7 @@ For full usage instructions run each command with the `-h` flag.
 
 ```sh
 git seed -h
+git sprout -h
 git wt-add -h
 git wt-setup -h
 git wt-park -h
@@ -138,7 +142,7 @@ Delete the symlinks and the checkout, plus any completion links from the
 section below:
 
 ```sh
-rm ~/.local/bin/git-{seed,wt-add,wt-park,wt-setup}
+rm ~/.local/bin/git-{seed,sprout,wt-add,wt-park,wt-setup}
 rm -rf ~/.local/share/git-wt
 ```
 

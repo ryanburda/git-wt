@@ -1,0 +1,90 @@
+#!/bin/zsh
+set -e
+
+usage() {
+    cat >&2 <<'EOF2'
+Usage:
+  git sprout [-b <branch>] [-w <worktree_name>] [-u] <root_path>
+
+The worktree-first version of `git init`.
+Creates an empty repo and its first worktree, in one step. The sibling of
+`git seed` for starting a project from scratch instead of cloning one.
+
+  $<root_path>/
+  ├── .git/        <- bare repo
+  └── base/        <- worktree, on an unborn <branch> with no commits yet
+
+Arguments:
+  -b <branch>   Name of the initial branch. Defaults to `init.defaultBranch`,
+                or main if that isn't set, same as `git init`.
+  -w <name>     Worktree directory name, created under <root_path>.
+                Default: base.
+  -u            Leave the worktree unlocked. Locked is the default.
+  -h            Print this help and exit.
+  <root_path>   Required. The project root that ends up holding .git and the
+                worktree beside it. Created if missing. There is no URL to
+                derive a project name from, so the directory name is the
+                project name.
+
+Example:
+  WT=$(git sprout ~/code/project_a)
+EOF2
+}
+
+BRANCH=""
+# See git-seed for why "base" is the default worktree name.
+WORKTREE_NAME="base"
+LOCK=1
+
+while getopts ":b:w:uh" opt; do
+    case $opt in
+        b) BRANCH=$OPTARG ;;
+        w) WORKTREE_NAME=$OPTARG ;;
+        u) LOCK=0 ;;
+        h) usage; exit 0 ;;
+        :) echo "Error: -$OPTARG requires an argument" >&2; usage; exit 129 ;;
+        \?) echo "Error: unknown option -$OPTARG" >&2; usage; exit 129 ;;
+    esac
+done
+shift $((OPTIND - 1))
+
+if [[ $# -ne 1 ]]; then
+    usage
+    exit 129
+fi
+
+ROOT_PATH=$1
+BARE_DIR="${ROOT_PATH}/.git"
+
+if [[ -d "$BARE_DIR" ]]; then
+    echo "Bare repo already exists at ${BARE_DIR}, skipping init." >&2
+else
+    mkdir -p "${ROOT_PATH}"
+    if [[ -n "$BRANCH" ]]; then
+        git init --bare --initial-branch="$BRANCH" "$BARE_DIR" >&2
+    else
+        git init --bare "$BARE_DIR" >&2
+    fi
+fi
+
+if [[ -z "$BRANCH" ]]; then
+    BRANCH=$(git -C "$BARE_DIR" symbolic-ref --short HEAD)
+fi
+
+WT="${ROOT_PATH}/${WORKTREE_NAME}"
+
+# Same re-run guard as git-seed.
+if git -C "$ROOT_PATH" worktree list --porcelain | grep -qFx "worktree ${WT}"; then
+    echo "Worktree already exists at ${WT}, skipping." >&2
+else
+    # `git wt-add` can't be used here: it checks out an existing branch, and a
+    # fresh repo has none. --orphan checks out the unborn branch instead, so the
+    # first commit made in the worktree creates it.
+    git -C "$ROOT_PATH" worktree add --orphan -b "$BRANCH" "$WT" >&2
+fi
+
+if (( LOCK )); then
+    git -C "$ROOT_PATH" worktree lock "$WT" 2>/dev/null || true
+fi
+
+echo "$WT"
