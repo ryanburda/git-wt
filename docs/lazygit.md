@@ -47,7 +47,7 @@ customCommands:
     description: "Run the project's setup hook against the worktree (wt-setup)"
     output: popup
   - key: 'p'
-    command: 'git wt-park "$(basename "{{.SelectedWorktree.Path}}")"'
+    command: 'git -C "{{.SelectedWorktree.Path}}" wt-park'
     context: 'worktrees'
     description: 'Park the worktree at the default branch, freeing its branch (wt-park)'
     output: popup

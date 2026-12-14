@@ -26,7 +26,8 @@ Arguments:
   -b <commit-ish>  Where to leave the detached HEAD, instead of the latest
                    commit on the default branch.
   -h               Print this help and exit.
-  <worktree_name>  Optional. A worktree name. Uses the current worktree if not provided.
+  <worktree_name>  Optional. The worktree's path relative to the project root
+                   (may contain "/"). Uses the current worktree if not provided.
 
 Returns:
   Prints the branch the worktree was on before parking so it
@@ -71,17 +72,22 @@ fi
 WORKTREE_NAME=${1:-}
 while [[ "$WORKTREE_NAME" == */ ]]; do WORKTREE_NAME=${WORKTREE_NAME%/}; done
 
-# Validate WORKTREE_NAME
+# Validate WORKTREE_NAME: a path relative to the project root, so "/" is fine,
+# but it may not leave the root or touch the bare repo.
 case "$WORKTREE_NAME" in
-    */*)
-        echo "Error: <worktree_name> must be a directory name, not a path: '${WORKTREE_NAME}'" >&2
-        exit 128
-        ;;
-    "."|".."|".git")
+    /*|*//*)
         echo "Error: invalid <worktree_name>: '${WORKTREE_NAME}'" >&2
         exit 128
         ;;
 esac
+for segment in "${(@s:/:)WORKTREE_NAME}"; do
+    case "$segment" in
+        "."|".."|".git")
+            echo "Error: invalid <worktree_name>: '${WORKTREE_NAME}' (segment '${segment}')" >&2
+            exit 128
+            ;;
+    esac
+done
 
 if ! git rev-parse --git-dir > /dev/null 2>&1; then
     echo "Error: not inside a git repository" >&2

@@ -15,10 +15,11 @@ Works with `git seed` to enforce a repo folder structure that accommodates workt
   $root_path/
   ├── .git/              <- bare repo (created by seed)
   ├── feature-a/         <- worktree (created by add)
-  └── feature-b/         <- worktree (created by add)
+  └── fix/
+      └── feature-b/     <- worktree (created by add, named "fix/feature-b")
 
-The worktree is created as a sibling of the .git bare repo directory,
-regardless of where the command is run from within the repo.
+The worktree is created under the project root, next to the .git bare repo
+directory, regardless of where the command is run from within the repo.
 
 Creating the worktree is all this does. Preparing it is done by `git wt-setup`.
 
@@ -28,13 +29,14 @@ Arguments:
                    instead of checking out <branch> itself. Cannot be combined
                    with <new_branch>, since creating a branch always checks it
                    out.
-  <worktree_name>  A directory name, not a path. It is always joined onto the
-                   project root derived from the bare repo's location, never
-                   the current directory, so the same command from a nested
-                   subdirectory or another worktree lands in the same place.
-                   Names containing "/", and "." and "..", are rejected: every
-                   worktree is a direct child of the project root, which is what
-                   keeps git's internal worktree names unambiguous.
+  <worktree_name>  The worktree's path relative to the project root. It is
+                   always joined onto the project root derived from the bare
+                   repo's location, never the current directory, so the same
+                   command from a nested subdirectory or another worktree lands
+                   in the same place. It may contain "/" (so a branch name like
+                   "feature/foo" can be used as-is), but not empty, ".", ".."
+                   or ".git" segments, and a worktree may not be nested inside
+                   another worktree.
   <branch>         With two arguments, the existing branch (or any commit-ish)
                    to check out. With three, the start point for <new_branch>.
                    Omitted entirely, defaults to whatever the bare repo's HEAD
@@ -88,22 +90,29 @@ while [[ "$WORKTREE_NAME" == */ ]]; do
     WORKTREE_NAME=${WORKTREE_NAME%/}
 done
 
-# <worktree_name> is joined onto the project root, so it has to be a single path
-# segment. A name containing "/" would nest the worktree, and git names a worktree
-# after the last segment of its path -- two nested worktrees ending in the same
-# segment collide and git silently disambiguates them as "wt", "wt1", leaving the
-# short name ambiguous. ".." would place the worktree outside the project entirely,
-# and ".git" is the bare repo itself.
+# <worktree_name> is the worktree's path relative to the project root, so it may
+# contain "/". What it may not do is leave the project root or touch the bare
+# repo: ".." escapes, "." and empty segments (a leading, trailing or doubled "/")
+# are ambiguous spellings, and ".git" is the bare repo itself.
+#
+# Git names a worktree's admin dir after the last segment of its path and
+# silently disambiguates collisions ("wt", "wt1"), so with nested names git's own
+# short name is no longer a reliable handle. Everything here goes by path
+# relative to the project root instead.
 case "$WORKTREE_NAME" in
-    */*)
-        echo "Error: <worktree_name> must be a directory name, not a path: '${WORKTREE_NAME}'" >&2
-        exit 128
-        ;;
-    ""|"."|".."|".git")
+    ""|/*|*//*)
         echo "Error: invalid <worktree_name>: '${WORKTREE_NAME}'" >&2
         exit 128
         ;;
 esac
+for segment in "${(@s:/:)WORKTREE_NAME}"; do
+    case "$segment" in
+        "."|".."|".git"|".wt-setup")
+            echo "Error: invalid <worktree_name>: '${WORKTREE_NAME}' (segment '${segment}')" >&2
+            exit 128
+            ;;
+    esac
+done
 
 if ! git rev-parse --git-dir > /dev/null 2>&1; then
     echo "Error: not inside a git repository" >&2
@@ -134,6 +143,21 @@ if git worktree list --porcelain | grep -qFx "worktree ${WORKTREE_PATH}"; then
     fi
     exit 128
 fi
+
+# A worktree may not sit inside another worktree, or contain one: the outer
+# checkout would see the inner one's files as untracked changes.
+while IFS= read -r line; do
+    [[ "$line" == worktree\ * ]] || continue
+    other=${line#worktree }
+    [[ "$other" == "${PROJECT_ROOT}" || "$other" == "${BARE_DIR}" ]] && continue
+    if [[ "$WORKTREE_PATH" == "${other}/"* ]]; then
+        echo "Error: ${WORKTREE_PATH} would be inside the worktree ${other}" >&2
+        exit 128
+    elif [[ "$other" == "${WORKTREE_PATH}/"* ]]; then
+        echo "Error: ${WORKTREE_PATH} would contain the worktree ${other}" >&2
+        exit 128
+    fi
+done < <(git worktree list --porcelain)
 
 # An unrelated directory that happens to sit at that name is a genuine name
 # collision: not a worktree of this repo, and not ours to replace.

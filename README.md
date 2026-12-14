@@ -63,42 +63,46 @@ git wt-park -h
 ```
 
 
-## Why enforce a flat repo layout
+## Worktree names are paths under the project root
+
+`<worktree_name>` is the worktree's path relative to the project root (the
+directory holding the bare `.git`). It may contain `/`, so a branch like
+`fix/foo` can live at `<root>/fix/foo`:
+
+```
+$root/
+├── .git/
+├── main/
+└── fix/
+    └── foo/     <- git wt-add fix/foo main fix/foo
+```
 
 Git gives every worktree an internal name and keeps its metadata under the
 bare repo at `.git/worktrees/<name>/`. The name is the last path segment of
-the worktree. When two worktrees share a last segment, git appends a counter
-rather than complaining:
+the worktree, and when two worktrees share a last segment git appends a
+counter rather than complaining:
 
-```sh
-git worktree add --detach ~/scratch/a/feature
-git worktree add --detach ~/scratch/b/feature
-```
 ```
 .git/worktrees/
-├── feature/     <- ~/scratch/a/feature
-└── feature1/    <- ~/scratch/b/feature
+├── foo/     <- $root/fix/foo
+└── foo1/    <- $root/hotfix/foo
 ```
 
-Nothing breaks, but the short name is now ambiguous. This makes
-other commands error out with unhelpful messages:
+That makes git's own short name an unreliable handle (`git worktree remove foo`
+may not mean what you think), so these commands never use it. A worktree is
+always identified by its path relative to the project root, which is unique by
+construction.
 
-```sh
-$ git worktree remove feature
-fatal: 'feature' is not a working tree
-```
+Rules:
 
-The flat layout sidesteps all of this by construction. Every worktree is a
-direct child of the project root. A directory can't hold two entries with the
-same name, so last path segments, and therefore internal names, are unique.
-Every worktree answers to its own directory name.
+- No empty, `.`, `..` or `.git` segments (and no leading `/`).
+- A worktree can't be created inside another worktree, or contain one.
 
-### Names, not paths
+### Names, not paths on disk
 
-For the same reason, all of the commands in this project treat `<worktree_name>`
-as a name joined onto the project root derived from the bare repo's location,
-never onto the current directory. The same command run from a nested subdirectory,
-or from a *different* worktree, acts on the same place.
+`<worktree_name>` is always joined onto the project root derived from the bare
+repo's location, never onto the current directory. The same command run from a
+nested subdirectory, or from a *different* worktree, acts on the same place.
 
 
 ## Install
