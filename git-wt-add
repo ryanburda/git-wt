@@ -142,7 +142,25 @@ if [[ -e "$WORKTREE_PATH" ]]; then
     exit 128
 fi
 
-if [[ -n "$NEW_BRANCH" ]]; then
+# A branch that exists only on origin has no local branch to check out, so git
+# would leave the worktree detached at the remote ref. Create the local branch
+# from origin/<branch> instead. Accepts either "feature" or "origin/feature".
+# Skipped with -d (detached is what was asked for) and with <new_branch>
+# (<branch> is just a start point there).
+REMOTE_START=""
+if [[ -z "$NEW_BRANCH" && $DETACHED -eq 0 ]]; then
+    LOCAL_NAME=${BRANCH#origin/}
+    if ! git show-ref --verify --quiet "refs/heads/${BRANCH}" \
+        && ! git show-ref --verify --quiet "refs/heads/${LOCAL_NAME}" \
+        && git show-ref --verify --quiet "refs/remotes/origin/${LOCAL_NAME}"; then
+        NEW_BRANCH=$LOCAL_NAME
+        REMOTE_START="origin/${LOCAL_NAME}"
+    fi
+fi
+
+if [[ -n "$REMOTE_START" ]]; then
+    git worktree add --track -b "$NEW_BRANCH" "$WORKTREE_PATH" "$REMOTE_START" >&2
+elif [[ -n "$NEW_BRANCH" ]]; then
     git worktree add -b "$NEW_BRANCH" "$WORKTREE_PATH" "$BRANCH" >&2
 elif [[ $DETACHED -eq 1 ]]; then
     git worktree add --detach "$WORKTREE_PATH" "$BRANCH" >&2
